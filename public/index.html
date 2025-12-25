@@ -1,27 +1,195 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
-    <title>My Spotify App</title>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Discover Quickly Clone</title>
+    <style>
+        :root { --bg: #121212; --card: #181818; --text: #ffffff; --accent: #1db954; }
+        body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background-color: var(--bg); color: var(--text); display: flex; height: 100vh; overflow: hidden; }
+        
+        /* Sidebar */
+        #sidebar { width: 250px; background: #000; padding: 20px; border-right: 1px solid #333; display: flex; flex-direction: column; gap: 20px; }
+        h1 { font-size: 1.2rem; margin: 0; color: var(--accent); }
+        button { background: var(--accent); color: #000; border: none; padding: 10px; border-radius: 20px; font-weight: bold; cursor: pointer; transition: 0.2s; }
+        button:hover { transform: scale(1.05); }
+        input { background: #333; border: none; color: white; padding: 10px; border-radius: 5px; width: 100%; box-sizing: border-box; }
+        
+        /* Playlist List */
+        #playlist-list { overflow-y: auto; flex-grow: 1; display: none; }
+        .playlist-item { padding: 10px; cursor: pointer; border-radius: 5px; font-size: 0.9rem; }
+        .playlist-item:hover { background: #333; }
+
+        /* Main Grid */
+        #main { flex-grow: 1; padding: 20px; overflow-y: auto; }
+        #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 20px; }
+        
+        /* Card Style */
+        .card { background: var(--card); padding: 15px; border-radius: 8px; cursor: pointer; transition: background 0.3s; position: relative; }
+        .card:hover { background: #282828; }
+        .card img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 4px; margin-bottom: 10px; box-shadow: 0 4px 10px rgba(0,0,0,0.5); }
+        .card h3 { font-size: 0.9rem; margin: 0 0 5px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .card p { font-size: 0.8rem; color: #b3b3b3; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        
+        /* Overlay Instructions */
+        .instruction { font-size: 0.8rem; color: #777; margin-top: 5px; }
+
+        /* Login Screen */
+        #login-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #000; display: flex; align-items: center; justify-content: center; z-index: 100; flex-direction: column; gap: 20px; }
+    </style>
 </head>
 <body>
-    <h1>Spotify Discover App</h1>
-    <div id="login-section">
+
+    <!-- Login Screen -->
+    <div id="login-overlay">
+        <h1>Spotify Discovery Engine</h1>
+        <p>Find new music efficiently.</p>
         <a href="/login"><button>Log in with Spotify</button></a>
     </div>
-    <div id="logged-in-section" style="display:none;">
-        <h2>Logged In!</h2>
-        <p>Ready to search.</p>
+
+    <!-- App UI -->
+    <div id="sidebar">
+        <h1>Discover</h1>
+        <div id="search-box">
+            <input type="text" id="search-input" placeholder="Search Artist or Song...">
+        </div>
+        
+        <button onclick="fetchPlaylists()">Load My Playlists</button>
+        <div id="playlist-list"></div>
+        
+        <div style="margin-top:auto;">
+            <p id="now-playing-text" style="font-size:0.8rem; color:#888;">Hover to preview</p>
+        </div>
     </div>
 
+    <div id="main">
+        <h2 id="grid-title">Start by searching or picking a playlist</h2>
+        <div id="grid"></div>
+    </div>
+
+    <!-- Hidden Audio Player -->
+    <audio id="audio-preview"></audio>
+
     <script>
-        // Check if access_token is in URL (from server redirect)
+        // 1. HANDLE AUTHENTICATION
         const params = new URLSearchParams(window.location.hash.substring(1));
         const token = params.get('access_token');
         
         if (token) {
-            document.getElementById('login-section').style.display = 'none';
-            document.getElementById('logged-in-section').style.display = 'block';
-            localStorage.setItem('spotify_token', token);
+            document.getElementById('login-overlay').style.display = 'none';
+            // Clean URL
+            window.history.pushState("", document.title, window.location.pathname);
+        }
+
+        // Helper to fetch from backend
+        async function apiCall(endpoint) {
+            if (!token) return alert("Please log in first");
+            const res = await fetch(endpoint, {
+                headers: { 'Authorization': token }
+            });
+            if (res.status === 401) {
+                alert("Session expired. Please log in again.");
+                window.location.href = '/login';
+            }
+            return res.json();
+        }
+
+        // 2. SEARCH FUNCTION
+        const searchInput = document.getElementById('search-input');
+        searchInput.addEventListener('keypress', async (e) => {
+            if (e.key === 'Enter') {
+                const query = searchInput.value;
+                const tracks = await apiCall(`/api/search?q=${encodeURIComponent(query)}`);
+                renderGrid(tracks, `Search results for "${query}"`);
+            }
+        });
+
+        // 3. GET PLAYLISTS
+        async function fetchPlaylists() {
+            const playlists = await apiCall('/api/playlists');
+            const list = document.getElementById('playlist-list');
+            list.innerHTML = '';
+            list.style.display = 'block';
+            
+            playlists.forEach(pl => {
+                const div = document.createElement('div');
+                div.className = 'playlist-item';
+                div.innerText = pl.name;
+                div.onclick = () => loadPlaylistTracks(pl.id, pl.name);
+                list.appendChild(div);
+            });
+        }
+
+        async function loadPlaylistTracks(id, name) {
+            const tracks = await apiCall(`/api/playlists/${id}/tracks`);
+            renderGrid(tracks, `Tracks from "${name}"`);
+        }
+
+        // 4. FIND SIMILAR (RECOMMENDATIONS)
+        async function getRecommendations(trackId, trackName) {
+            // "Rabbit Hole" feature: Clear grid and show similar songs
+            document.getElementById('grid').innerHTML = '<p>Finding similar songs...</p>';
+            const tracks = await apiCall(`/api/recommend?seed_track=${trackId}`);
+            renderGrid(tracks, `Songs similar to "${trackName}"`);
+        }
+
+        // 5. RENDER THE GRID
+        function renderGrid(tracks, title) {
+            const grid = document.getElementById('grid');
+            document.getElementById('grid-title').innerText = title;
+            grid.innerHTML = '';
+
+            if (!tracks || tracks.length === 0) {
+                grid.innerHTML = '<p>No tracks found.</p>';
+                return;
+            }
+
+            tracks.forEach(track => {
+                // Skip if no track object (sometimes happens in playlists)
+                if (!track) return;
+
+                const card = document.createElement('div');
+                card.className = 'card';
+                
+                // Get Image
+                const imgUrl = track.album.images[0] ? track.album.images[0].url : 'https://via.placeholder.com/150';
+                
+                card.innerHTML = `
+                    <img src="${imgUrl}">
+                    <h3>${track.name}</h3>
+                    <p>${track.artists.map(a => a.name).join(', ')}</p>
+                    <div class="instruction">Click to find similar</div>
+                `;
+
+                // HOVER TO PLAY
+                card.addEventListener('mouseenter', () => playPreview(track.preview_url));
+                card.addEventListener('mouseleave', () => stopPreview());
+
+                // CLICK TO FIND SIMILAR
+                card.addEventListener('click', () => getRecommendations(track.id, track.name));
+
+                grid.appendChild(card);
+            });
+        }
+
+        // 6. AUDIO HANDLER
+        const audio = document.getElementById('audio-preview');
+        
+        function playPreview(url) {
+            if (url) {
+                audio.src = url;
+                audio.volume = 0.5;
+                audio.play().catch(e => console.log("Auto-play blocked"));
+                document.getElementById('now-playing-text').innerText = "Playing Preview...";
+            } else {
+                document.getElementById('now-playing-text').innerText = "No Preview Available";
+            }
+        }
+
+        function stopPreview() {
+            audio.pause();
+            audio.currentTime = 0;
+            document.getElementById('now-playing-text').innerText = "Hover to preview";
         }
     </script>
 </body>
