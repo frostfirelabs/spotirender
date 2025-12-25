@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>My Spotify App</title>
+</head>
+<body>
+    <h1>Spotify Discover App</h1>
+    <div id="login-section">
+        <a href="/login"><button>Log in with Spotify</button></a>
+    </div>
+    <div id="logged-in-section" style="display:none;">
+        <h2>Logged In!</h2>
+        <p>Ready to search.</p>
+    </div>
+
+    <script>
+        // Check if access_token is in URL (from server redirect)
+        const params = new URLSearchParams(window.location.hash.substring(1));
+        const token = params.get('access_token');
+        
+        if (token) {
+            document.getElementById('login-section').style.display = 'none';
+            document.getElementById('logged-in-section').style.display = 'block';
+            localStorage.setItem('spotify_token', token);
+        }
+    </script>
+</body>
+</html>
